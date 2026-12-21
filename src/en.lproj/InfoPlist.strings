@@ -1,0 +1,2 @@
+"CFBundleDisplayName" = "Back to Finder";
+"NSAppleEventsUsageDescription" = "Used to remember your last opened Finder folder. The path is stored only on this Mac.";
