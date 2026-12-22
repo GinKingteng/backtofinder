@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 // 回到访达 · 匿名使用统计（青藤坊使用统计 v2 协议）
 //
@@ -61,6 +62,7 @@ struct UsagePayload: Codable {
     let locale: String
     let channel: String
     let tz_offset: Int
+    let device_id: String?
     let events: [UsageEvent]
 }
 
@@ -69,6 +71,35 @@ struct UsageQueueState: Codable {
     var version: String?
     var retry_at: Int?
     var events: [UsageEvent]
+}
+
+/// 跨应用共享匿名设备 ID（随机 32 位 hex；只做同机多应用归并，不采集硬件信息）。
+func sharedDeviceId() -> String {
+    let fm = FileManager.default
+    guard let appSup = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return "" }
+    let dir = appSup.appendingPathComponent("QingTengFang", isDirectory: true)
+    let file = dir.appendingPathComponent("device-id")
+    if let raw = try? String(contentsOf: file, encoding: .utf8) {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if t.count == 32 && t.allSatisfy({ $0.isHexDigit }) { return t }
+    }
+    try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    var bytes = [UInt8](repeating: 0, count: 16)
+    if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
+        for i in 0..<16 { bytes[i] = UInt8.random(in: 0...255) }
+    }
+    let id = bytes.map { String(format: "%02x", $0) }.joined()
+    let tmp = dir.appendingPathComponent("device-id.\(ProcessInfo.processInfo.processIdentifier).tmp")
+    if (try? id.write(to: tmp, atomically: false, encoding: .utf8)) != nil {
+        _ = try? fm.replaceItemAt(file, withItemAt: tmp)
+    } else {
+        try? id.write(to: file, atomically: true, encoding: .utf8)
+    }
+    if let raw = try? String(contentsOf: file, encoding: .utf8) {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if t.count == 32 && t.allSatisfy({ $0.isHexDigit }) { return t }
+    }
+    return id
 }
 
 enum UsageDeviceInfo {
@@ -537,7 +568,8 @@ final class UsageTracker {
         UsagePayload(schema: schema, app: UsageDeviceInfo.app, install_id: installId, version: commonVersion,
                      platform: UsageDeviceInfo.platform, arch: UsageDeviceInfo.arch,
                      os_version: UsageDeviceInfo.osVersion, locale: UsageDeviceInfo.locale,
-                     channel: UsageDeviceInfo.channel, tz_offset: UsageDeviceInfo.tzOffset, events: batch)
+                     channel: UsageDeviceInfo.channel, tz_offset: UsageDeviceInfo.tzOffset,
+                     device_id: sharedDeviceId(), events: batch)
     }
 
     private func startRequestLocked() {

@@ -194,7 +194,7 @@ func testLaunchFieldsAndInstallId(_ h: Harness, _ tmp: URL) {
     let tz = body["tz_offset"] as? Int ?? -9999
     check(tz >= -720 && tz <= 840, "tz_offset 在 -720..840", "\(tz)")
     let topAllowed: Set<String> = ["schema", "app", "install_id", "version", "platform", "arch",
-                                   "os_version", "locale", "channel", "tz_offset", "events"]
+                                   "os_version", "locale", "channel", "tz_offset", "device_id", "events"]
     check(Set(body.keys).isSubset(of: topAllowed), "payload 仅含白名单字段", "\(body.keys)")
     let evs = eventsOf(first)
     check(evs.count == 1, "首个请求只含一个事件")
