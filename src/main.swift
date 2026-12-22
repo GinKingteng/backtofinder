@@ -80,6 +80,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var timer: Timer?
     var usage: UsageTracker?
     var activeEndWorkItem: DispatchWorkItem?
+    var settingsWindow: NSWindow?
+    weak var settingsUsageCheckbox: NSButton?
+    weak var settingsVersionLabel: NSTextField?
+    weak var usageMenuItem: NSMenuItem?
+    weak var usageAboutItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
@@ -97,7 +102,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         startUsage()
         setupMenu()
-        scheduleReturn()
+        if args.contains("--open-settings") {
+            showSettingsWindow()
+        } else {
+            scheduleReturn()
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.trackFinderFolder()
         }
@@ -137,10 +146,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        if settingsWindow?.isVisible == true { return }
         scheduleReturn()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        let itemLast = NSMenuItem(title: localize("打开上次的文件夹", "Open Last Folder"),
+                                  action: #selector(menuOpenLast), keyEquivalent: "")
+        itemLast.target = self
+        menu.addItem(itemLast)
+        let itemNew = NSMenuItem(title: localize("打开新访达窗口", "New Finder Window"),
+                                 action: #selector(menuOpenNew), keyEquivalent: "")
+        itemNew.target = self
+        menu.addItem(itemNew)
+        menu.addItem(.separator())
+        let itemSettings = NSMenuItem(title: localize("设置…", "Settings…"),
+                                      action: #selector(menuOpenSettings), keyEquivalent: "")
+        itemSettings.target = self
+        menu.addItem(itemSettings)
+        let usageOn = usage?.isEnabled() ?? UsageSettings.isEnabled(.standard)
+        let itemUsage = NSMenuItem(title: localize("匿名使用统计", "Anonymous Usage Statistics"),
+                                   action: #selector(menuToggleUsage), keyEquivalent: "")
+        itemUsage.target = self
+        itemUsage.state = usageOn ? .on : .off
+        menu.addItem(itemUsage)
+        menu.addItem(.separator())
+        let itemQuit = NSMenuItem(title: localize("退出回到访达", "Quit Back to Finder"),
+                                  action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        itemQuit.target = NSApp
+        menu.addItem(itemQuit)
+        return menu
+    }
 
     func setupMenu() {
         let main = NSMenu()
@@ -152,14 +191,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(withTitle: localize("打开新访达窗口", "New Finder Window"),
                         action: #selector(menuOpenNew), keyEquivalent: "n").target = self
         appMenu.addItem(.separator())
+        let settingsItem = NSMenuItem(title: localize("设置…", "Settings…"),
+                                      action: #selector(menuOpenSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
         let usageItem = NSMenuItem(title: localize("匿名使用统计", "Anonymous Usage Statistics"),
                                    action: #selector(menuToggleUsage), keyEquivalent: "")
         usageItem.target = self
         usageItem.state = (usage?.isEnabled() ?? UsageSettings.isEnabled(.standard)) ? .on : .off
+        usageMenuItem = usageItem
         appMenu.addItem(usageItem)
         let usageAboutItem = NSMenuItem(title: localize("关于匿名使用统计…", "About Anonymous Usage Statistics…"),
-                                        action: #selector(menuUsageAbout), keyEquivalent: "")
+                                        action: #selector(menuOpenSettings), keyEquivalent: "")
         usageAboutItem.target = self
+        usageAboutItem.state = .off
+        self.usageAboutItem = usageAboutItem
         appMenu.addItem(usageAboutItem)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: localize("退出回到访达", "Quit Back to Finder"),
@@ -170,12 +216,122 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func menuToggleUsage(_ sender: NSMenuItem) {
         let on = !(usage?.isEnabled() ?? UsageSettings.isEnabled(.standard))
+        applyUsageEnabled(on)
+        sender.state = on ? .on : .off
+    }
+
+    func applyUsageEnabled(_ on: Bool) {
         if let usage = usage {
             usage.setEnabled(on)
         } else {
             UsageSettings.setEnabled(on, .standard)
         }
-        sender.state = on ? .on : .off
+        usageMenuItem?.state = on ? .on : .off
+        settingsUsageCheckbox?.state = on ? .on : .off
+    }
+
+    @objc func toggleUsageFromSettings(_ sender: NSButton) {
+        applyUsageEnabled(sender.state == .on)
+    }
+
+    @objc func menuOpenSettings() {
+        showSettingsWindow()
+    }
+
+    @objc func openAppPage() {
+        let zh = (Locale.preferredLanguages.first ?? "zh-CN").hasPrefix("zh")
+        let urlString = zh
+            ? "https://www.jianqingteng.com/qingtengfang/app/backtofinder?c=backtofinder"
+            : "https://www.jianqingteng.com/qingtengfang/en/app/backtofinder?c=backtofinder"
+        if let url = URL(string: urlString) { NSWorkspace.shared.open(url) }
+    }
+
+    @objc func openAutomationSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func showSettingsWindow() {
+        if settingsWindow == nil { buildSettingsWindow() }
+        let on = usage?.isEnabled() ?? UsageSettings.isEnabled(.standard)
+        settingsUsageCheckbox?.state = on ? .on : .off
+        settingsVersionLabel?.stringValue = appVersionString()
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.center()
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular,
+                       color: NSColor = .labelColor) -> NSTextField {
+        let l = NSTextField(wrappingLabelWithString: text)
+        l.font = .systemFont(ofSize: size, weight: weight)
+        l.textColor = color
+        l.isSelectable = false
+        return l
+    }
+
+    private func button(_ title: String, action: Selector) -> NSButton {
+        let b = NSButton(title: title, target: self, action: action)
+        b.bezelStyle = .rounded
+        return b
+    }
+
+    private func buildSettingsWindow() {
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 430),
+                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        win.title = localize("回到访达设置", "Back to Finder Settings")
+        win.isReleasedWhenClosed = false
+        win.center()
+        let root = NSView()
+        win.contentView = root
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
+            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 22),
+        ])
+
+        stack.addArrangedSubview(label(localize("回到访达", "Back to Finder"), size: 20, weight: .semibold))
+        stack.addArrangedSubview(label(localize("点击 Dock 图标，回到上次打开的访达文件夹；没有记录时打开一个新的访达窗口。", "Click the Dock icon to reopen your last Finder folder; if there is no record, a new Finder window opens."), size: 12, color: .secondaryLabelColor))
+        let div1 = NSBox(); div1.boxType = .separator; stack.addArrangedSubview(div1)
+        div1.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        stack.addArrangedSubview(label(localize("通用", "General"), size: 12, weight: .semibold, color: .secondaryLabelColor))
+        let usageBox = NSButton(checkboxWithTitle: localize("匿名使用统计", "Anonymous Usage Statistics"), target: self, action: #selector(toggleUsageFromSettings(_:)))
+        usageBox.state = (usage?.isEnabled() ?? UsageSettings.isEnabled(.standard)) ? .on : .off
+        settingsUsageCheckbox = usageBox
+        stack.addArrangedSubview(usageBox)
+        let privacy = label(localize("开启时会匿名上报启动、回到访达动作、活跃区间与退出事件；不会上报文件、文件夹名称、路径、剪贴板或屏幕内容。关闭后立即停止上报并清空本地待发送队列。", "When on, anonymous events (launch, return action, active interval, exit) are reported. File or folder names, paths, clipboard and screen contents are never uploaded. Turning it off stops reporting and clears the local queue immediately."), size: 11, color: .secondaryLabelColor)
+        privacy.preferredMaxLayoutWidth = 460
+        stack.addArrangedSubview(privacy)
+        let permRow = NSStackView()
+        permRow.orientation = .horizontal
+        permRow.spacing = 10
+        let permText = label(localize("需要允许「回到访达」控制「访达」才能自动记住文件夹。", "Allow Back to Finder to control Finder to remember your folder automatically."), size: 11, color: .secondaryLabelColor)
+        permRow.addArrangedSubview(permText)
+        permRow.addArrangedSubview(button(localize("打开系统设置", "Open System Settings"), action: #selector(openAutomationSettings)))
+        stack.addArrangedSubview(permRow)
+
+        let div2 = NSBox(); div2.boxType = .separator; stack.addArrangedSubview(div2)
+        div2.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        stack.addArrangedSubview(label(localize("关于", "About"), size: 12, weight: .semibold, color: .secondaryLabelColor))
+        let verRow = NSStackView(); verRow.orientation = .horizontal; verRow.spacing = 8
+        verRow.addArrangedSubview(label(localize("版本", "Version"), size: 12))
+        let ver = label(appVersionString(), size: 12, color: .secondaryLabelColor)
+        settingsVersionLabel = ver
+        verRow.addArrangedSubview(ver)
+        stack.addArrangedSubview(verRow)
+        stack.addArrangedSubview(button(localize("打开应用页面", "Open App Page"), action: #selector(openAppPage)))
+        stack.addArrangedSubview(label(localize("青藤坊 · 自己做的工具，自己每天在用", "Vineyard · Small tools, made for daily use"), size: 11, color: .tertiaryLabelColor))
+
+        settingsWindow = win
     }
 
     @objc func menuUsageAbout() {

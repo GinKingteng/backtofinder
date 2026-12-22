@@ -8,7 +8,8 @@
 - 自动记住访达当前打开的文件夹（每 2 秒检查一次）
 - 没有记录 / 原文件夹不存在时：打开一个新的访达窗口（主目录）
 - 记住文件夹：只在 `~/Library/Application Support/BackToFinder/last-folder.txt` 保存一个文件夹路径，不会上传路径、文件夹名或文件名
-- 匿名使用统计（默认开启，可在菜单「回到访达 → 匿名使用统计」关闭，关闭即停止上报并清空本地待发送队列）
+- 设置入口：右键 Dock 图标 → 「设置…」，或菜单「回到访达 → 设置…」（⌘,）；设置窗口内可开关匿名使用统计、查看版本、打开应用页面和系统自动化权限设置
+- 匿名使用统计（默认开启，可在设置窗口或菜单「回到访达 → 匿名使用统计」关闭，关闭即停止上报并清空本地待发送队列）
 - 首次运行会请求一次「自动化」权限，允许后才能在后台读取访达当前文件夹
 
 ## 权限说明
@@ -45,4 +46,4 @@
 
 ## Anonymous usage statistics
 
-Back to Finder collects anonymous usage statistics by default (protocol v2, `schema=2`, `channel=backtofinder`) to understand feature usage only. A random `install_id` (32 hex chars) is generated and stored locally on first use. Reported fields: app version (from Info.plist), platform `macos`, architecture (`arm64`/`x64`), OS version, locale, time-zone offset, and the events `launch` (once per process start), `active_start` / `active_end` (a short active interval opened by one "back to Finder" action; `heartbeat` every 30 s if it lasts longer), `exit` (with uptime) and the whitelisted `action="return"`. **No** file or folder names, paths, Finder window contents, clipboard, input or screen content are ever uploaded. Events are persisted to a local queue before sending and removed on per-event server receipts; failures back off, each request times out after 1.5 s, and quitting waits at most 1.5 s to flush. Turn it off in the menu **Back to Finder → Anonymous Usage Statistics** (also see "About Anonymous Usage Statistics…"): turning it off immediately stops collection and requests and removes the local queue and `install_id`; turning it on again creates a new `install_id`. `BTF_DATA_DIR` isolates the data directory and `BTF_USAGE_ENDPOINT` overrides the reporting URL for local verification.
+Back to Finder collects anonymous usage statistics by default (protocol v2, `schema=2`, `channel=backtofinder`) to understand feature usage only. A random `install_id` (32 hex chars) is generated and stored locally on first use. Reported fields: app version (from Info.plist), platform `macos`, architecture (`arm64`/`x64`), OS version, locale, time-zone offset, and the events `launch` (once per process start), `active_start` / `active_end` (a short active interval opened by one "back to Finder" action; `heartbeat` every 30 s if it lasts longer), `exit` (with uptime) and the whitelisted `action="return"`. **No** file or folder names, paths, Finder window contents, clipboard, input or screen content are ever uploaded. Events are persisted to a local queue before sending and removed on per-event server receipts; failures back off, each request times out after 1.5 s, and quitting waits at most 1.5 s to flush. Open Settings from the Dock icon context menu (Settings…) or the app menu (⌘,); turn statistics off there or in **Back to Finder → Anonymous Usage Statistics**: turning it off immediately stops collection and requests and removes the local queue and `install_id`; turning it on again creates a new `install_id`. `BTF_DATA_DIR` isolates the data directory and `BTF_USAGE_ENDPOINT` overrides the reporting URL for local verification.
