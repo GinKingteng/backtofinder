@@ -63,6 +63,14 @@ func localize(_ zh: String, _ en: String) -> String {
     return lang.hasPrefix("zh") ? zh : en
 }
 
+func appVersionString() -> String {
+    if let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+       !v.isEmpty, !v.contains("__VERSION__") {
+        return v
+    }
+    return APP_VERSION
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = LastFolderStore()
     var lastHandledAt = Date.distantPast
@@ -70,6 +78,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var polling = false
     var lastPermissionAlertAt = Date.distantPast
     var timer: Timer?
+    var usage: UsageTracker?
+    var activeEndWorkItem: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
@@ -85,11 +95,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             exit(0)
         }
+        startUsage()
         setupMenu()
         scheduleReturn()
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.trackFinderFolder()
         }
+    }
+
+    func startUsage() {
+        if ProcessInfo.processInfo.environment["BTF_USAGE_DISABLED"] == "1" { return }
+        let tracker = UsageTracker(dataDir: dataDirectory(), version: appVersionString())
+        usage = tracker
+        tracker.start()
+    }
+
+    /// 一次“回到访达”动作完成：记录白名单动作，并开启一段短暂活跃区间；
+    /// 应用自身打开访达窗口后不会保持在前台，2 秒后结束该区间。
+    func recordReturnActivity() {
+        guard let usage = usage else { return }
+        activeEndWorkItem?.cancel()
+        usage.recordAction("return")
+        usage.endActive(reason: "other")
+        usage.beginActive(reason: "open")
+        let item = DispatchWorkItem { [weak usage] in
+            usage?.endActive(reason: "other")
+        }
+        activeEndWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: item)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        activeEndWorkItem?.cancel()
+        activeEndWorkItem = nil
+        usage?.shutdown(flushTimeout: 1.5)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -113,10 +152,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(withTitle: localize("打开新访达窗口", "New Finder Window"),
                         action: #selector(menuOpenNew), keyEquivalent: "n").target = self
         appMenu.addItem(.separator())
+        let usageItem = NSMenuItem(title: localize("匿名使用统计", "Anonymous Usage Statistics"),
+                                   action: #selector(menuToggleUsage), keyEquivalent: "")
+        usageItem.target = self
+        usageItem.state = (usage?.isEnabled() ?? UsageSettings.isEnabled(.standard)) ? .on : .off
+        appMenu.addItem(usageItem)
+        let usageAboutItem = NSMenuItem(title: localize("关于匿名使用统计…", "About Anonymous Usage Statistics…"),
+                                        action: #selector(menuUsageAbout), keyEquivalent: "")
+        usageAboutItem.target = self
+        appMenu.addItem(usageAboutItem)
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: localize("退出回到访达", "Quit Back to Finder"),
                         action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         NSApp.mainMenu = main
+    }
+
+    @objc func menuToggleUsage(_ sender: NSMenuItem) {
+        let on = !(usage?.isEnabled() ?? UsageSettings.isEnabled(.standard))
+        if let usage = usage {
+            usage.setEnabled(on)
+        } else {
+            UsageSettings.setEnabled(on, .standard)
+        }
+        sender.state = on ? .on : .off
+    }
+
+    @objc func menuUsageAbout() {
+        let alert = NSAlert()
+        alert.messageText = localize("匿名使用统计", "Anonymous Usage Statistics")
+        alert.informativeText = localize(
+            "「回到访达」为改进产品，默认启用匿名使用统计。\n\n开启时会上报：随机生成的安装 ID、应用版本、系统平台与架构、系统版本、语言地区、时区偏移；以及启动、回到访达动作、活跃区间结束、退出的匿名事件与耗时。\n\n不会上报：文件、文件夹名称、路径、访达窗口内容或任何其他个人信息，也不会上传剪贴板、输入或屏幕内容。\n\n可在菜单「回到访达 → 匿名使用统计」随时关闭；关闭后立即停止上报并清空本地待发送队列。数据仅用于功能使用情况统计。",
+            "Back to Finder collects anonymous usage statistics by default to improve the product.\n\nWhen enabled it reports: a randomly generated install ID, app version, platform and architecture, OS version, locale and time-zone offset; and anonymous events (launch, return-to-Finder action, end of an active interval, exit) with durations.\n\nIt never reports file or folder names, paths, Finder window contents or any other personal information, nor clipboard, input or screen contents.\n\nYou can turn it off at any time in the menu Back to Finder → Anonymous Usage Statistics; turning it off immediately stops reporting and clears the local pending queue. Data is used only for usage statistics."
+        )
+        alert.addButton(withTitle: localize("好", "OK"))
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            alert.runModal()
+        }
     }
 
     @objc func menuOpenLast() {
@@ -182,12 +255,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func openFolder(_ path: String) {
         let url = URL(fileURLWithPath: path, isDirectory: true)
         NSWorkspace.shared.open(url)
+        recordReturnActivity()
     }
 
     func openNewWindow() {
         // 打开一个新的访达窗口（主目录）；不需要额外权限。
         let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
         NSWorkspace.shared.open(home)
+        recordReturnActivity()
     }
 
     func isDir(_ path: String) -> Bool {

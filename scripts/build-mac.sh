@@ -10,7 +10,7 @@ for p in ("dist", "回到访达.app"):
 PY
 mkdir -p dist "回到访达.app/Contents/MacOS" "回到访达.app/Contents/Resources/en.lproj" "回到访达.app/Contents/Resources/zh-Hans.lproj"
 echo "== compile swift"
-/usr/bin/swiftc -O -target arm64-apple-macos12.0 -framework AppKit -framework Foundation src/main.swift -o "回到访达.app/Contents/MacOS/BackToFinder"
+/usr/bin/swiftc -O -target arm64-apple-macos12.0 -framework AppKit -framework Foundation src/main.swift src/usage.swift -o "回到访达.app/Contents/MacOS/BackToFinder"
 sed "s/__VERSION__/${VER}/g" Info.plist > "回到访达.app/Contents/Info.plist"
 cp build/icon.icns "回到访达.app/Contents/Resources/icon.icns"
 cp src/en.lproj/InfoPlist.strings "回到访达.app/Contents/Resources/en.lproj/InfoPlist.strings"
