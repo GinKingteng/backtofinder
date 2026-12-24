@@ -83,6 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var settingsWindow: NSWindow?
     weak var settingsUsageCheckbox: NSButton?
     weak var settingsVersionLabel: NSTextField?
+    weak var settingsUpdateTip: NSTextField?
+    weak var settingsCheckButton: NSButton?
+    var updateChecking = false
     weak var usageMenuItem: NSMenuItem?
     weak var usageAboutItem: NSMenuItem?
 
@@ -246,6 +249,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let url = URL(string: urlString) { NSWorkspace.shared.open(url) }
     }
 
+    @objc func openOfficialSite() {
+        if let url = URL(string: "https://www.jianqingteng.com/qingtengfang/?c=backtofinder") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// 手动检查更新：走官网统一的发布清单接口，与其它青藤坊应用的检查更新走同一套数据。
+    @objc func checkForUpdates(_ sender: NSButton) {
+        guard !updateChecking else { return }
+        updateChecking = true
+        let current = appVersionString()
+        sender.isEnabled = false
+        sender.title = localize("检查中…", "Checking…")
+        settingsUpdateTip?.isHidden = false
+        settingsUpdateTip?.stringValue = localize("正在检查更新…", "Checking for updates…")
+        settingsUpdateTip?.textColor = .secondaryLabelColor
+        var comps = URLComponents(string: "https://www.jianqingteng.com/qingtengfang/api/updates")
+        comps?.queryItems = [
+            URLQueryItem(name: "app", value: "backtofinder"),
+            URLQueryItem(name: "platform", value: "macos"),
+            URLQueryItem(name: "arch", value: "arm64"),
+            URLQueryItem(name: "current", value: current),
+        ]
+        guard let url = comps?.url else {
+            finishUpdateCheck(data: nil, response: nil, error: nil, current: current)
+            sender.isEnabled = true
+            sender.title = localize("检查更新", "Check for Updates")
+            updateChecking = false
+            return
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 12
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.setValue("backtofinder/\(current)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.updateChecking = false
+                sender.isEnabled = true
+                sender.title = localize("检查更新", "Check for Updates")
+                self.finishUpdateCheck(data: data, response: resp, error: err, current: current)
+            }
+        }.resume()
+    }
+
+    private func finishUpdateCheck(data: Data?, response: URLResponse?, error: Error?, current: String) {
+        let zh = (Locale.preferredLanguages.first ?? "zh-CN").hasPrefix("zh")
+        let status = (response as? HTTPURLResponse)?.statusCode
+        let r = parseUpdateCheck(data: data, status: status, error: error, current: current, zh: zh)
+        settingsUpdateTip?.textColor = .secondaryLabelColor
+        settingsUpdateTip?.stringValue = r.text
+        guard let s = r.openURL, let u = URL(string: s) else { return }
+        if !NSWorkspace.shared.open(u) {
+            let ver = r.newVersion ?? ""
+            settingsUpdateTip?.stringValue = zh
+                ? "发现新版本 \(ver)，但打不开下载页，请手动打开青藤坊官网"
+                : "New version \(ver) is available, but the download page could not be opened. Please open the official site manually."
+        }
+    }
+
     @objc func openAutomationSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
             NSWorkspace.shared.open(url)
@@ -328,7 +391,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsVersionLabel = ver
         verRow.addArrangedSubview(ver)
         stack.addArrangedSubview(verRow)
-        stack.addArrangedSubview(button(localize("打开应用页面", "Open App Page"), action: #selector(openAppPage)))
+        let aboutBtns = NSStackView(); aboutBtns.orientation = .horizontal; aboutBtns.spacing = 8
+        let checkBtn = button(localize("检查更新", "Check for Updates"), action: #selector(checkForUpdates(_:)))
+        settingsCheckButton = checkBtn
+        aboutBtns.addArrangedSubview(checkBtn)
+        aboutBtns.addArrangedSubview(button(localize("青藤坊官网", "Official Site"), action: #selector(openOfficialSite)))
+        aboutBtns.addArrangedSubview(button(localize("打开应用页面", "Open App Page"), action: #selector(openAppPage)))
+        stack.addArrangedSubview(aboutBtns)
+        let updTip = label("", size: 11, color: .secondaryLabelColor)
+        updTip.preferredMaxLayoutWidth = 460
+        updTip.isHidden = true
+        settingsUpdateTip = updTip
+        stack.addArrangedSubview(updTip)
         stack.addArrangedSubview(label(localize("青藤坊 · 自己做的工具，自己每天在用", "Vineyard · Small tools, made for daily use"), size: 11, color: .tertiaryLabelColor))
 
         settingsWindow = win

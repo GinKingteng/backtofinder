@@ -8,7 +8,7 @@
 - 自动记住访达当前打开的文件夹（每 2 秒检查一次）
 - 没有记录 / 原文件夹不存在时：打开一个新的访达窗口（主目录）
 - 记住文件夹：只在 `~/Library/Application Support/BackToFinder/last-folder.txt` 保存一个文件夹路径，不会上传路径、文件夹名或文件名
-- 设置入口：右键 Dock 图标 → 「设置…」，或菜单「回到访达 → 设置…」（⌘,）；设置窗口内可开关匿名使用统计、查看版本、打开应用页面和系统自动化权限设置
+- 设置入口：右键 Dock 图标 → 「设置…」，或菜单「回到访达 → 设置…」（⌘,）；设置窗口内可开关匿名使用统计、查看版本、检查更新、打开青藤坊官网与应用页面、以及跳到系统自动化权限设置
 - 匿名使用统计（默认开启，可在设置窗口或菜单「回到访达 → 匿名使用统计」关闭，关闭即停止上报并清空本地待发送队列）
 - 首次运行会请求一次「自动化」权限，允许后才能在后台读取访达当前文件夹
 
@@ -39,6 +39,9 @@
 ## 版本
 
 - 1.0.0：首个版本。
+- 1.0.1：新增匿名使用统计与可关闭的开关：仅统计启动、活跃时长等基础使用情况，不采集路径、文件名或窗口标题。
+- 1.0.2：匿名使用统计升级：同一台 Mac 上使用多款青藤坊应用时使用共享的匿名设备 ID，仅用于统计整体使用情况，不采集硬件信息。
+- 1.0.3：新增设置窗口：右键 Dock 图标选择「设置…」，或菜单「回到访达 → 设置…」（⌘,）均可打开；可开关匿名使用统计、查看版本、打开应用页面与系统自动化权限设置。2026-12-24 更新：设置窗口「关于」新增「检查更新」与「青藤坊官网」入口，与青藤坊其他应用保持一致；检查更新在点击时才请求官网发布清单。
 
 ## English
 
@@ -46,4 +49,4 @@
 
 ## Anonymous usage statistics
 
-Back to Finder collects anonymous usage statistics by default (protocol v2, `schema=2`, `channel=backtofinder`) to understand feature usage only. A random `install_id` (32 hex chars) is generated and stored locally on first use. Reported fields: app version (from Info.plist), platform `macos`, architecture (`arm64`/`x64`), OS version, locale, time-zone offset, and the events `launch` (once per process start), `active_start` / `active_end` (a short active interval opened by one "back to Finder" action; `heartbeat` every 30 s if it lasts longer), `exit` (with uptime) and the whitelisted `action="return"`. **No** file or folder names, paths, Finder window contents, clipboard, input or screen content are ever uploaded. Events are persisted to a local queue before sending and removed on per-event server receipts; failures back off, each request times out after 1.5 s, and quitting waits at most 1.5 s to flush. Open Settings from the Dock icon context menu (Settings…) or the app menu (⌘,); turn statistics off there or in **Back to Finder → Anonymous Usage Statistics**: turning it off immediately stops collection and requests and removes the local queue and `install_id`; turning it on again creates a new `install_id`. `BTF_DATA_DIR` isolates the data directory and `BTF_USAGE_ENDPOINT` overrides the reporting URL for local verification.
+Back to Finder collects anonymous usage statistics by default (protocol v2, `schema=2`, `channel=backtofinder`) to understand feature usage only. A random `install_id` (32 hex chars) is generated and stored locally on first use. Reported fields: app version (from Info.plist), platform `macos`, architecture (`arm64`/`x64`), OS version, locale, time-zone offset, and the events `launch` (once per process start), `active_start` / `active_end` (a short active interval opened by one "back to Finder" action; `heartbeat` every 30 s if it lasts longer), `exit` (with uptime) and the whitelisted `action="return"`. **No** file or folder names, paths, Finder window contents, clipboard, input or screen content are ever uploaded. Events are persisted to a local queue before sending and removed on per-event server receipts; failures back off, each request times out after 1.5 s, and quitting waits at most 1.5 s to flush. Open Settings from the Dock icon context menu (Settings…) or the app menu (⌘,); turn statistics off there or in **Back to Finder → Anonymous Usage Statistics**: turning it off immediately stops collection and requests and removes the local queue and `install_id`; turning it on again creates a new `install_id`. The Settings window's About section also has **Check for Updates** (queries the official release manifest only when clicked) and an official Vineyard site link. `BTF_DATA_DIR` isolates the data directory and `BTF_USAGE_ENDPOINT` overrides the reporting URL for local verification.
