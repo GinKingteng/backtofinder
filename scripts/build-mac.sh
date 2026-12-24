@@ -11,7 +11,7 @@ for p in ("dist", "青藤右键.app", "回到访达.app"):
         shutil.rmtree(p)
 PY
 mkdir -p dist "$APP/Contents/MacOS" "$APP/Contents/Resources/en.lproj" "$APP/Contents/Resources/zh-Hans.lproj"
-mkdir -p "$EXT/Contents/MacOS"
+mkdir -p "$EXT/Contents/MacOS" "$EXT/Contents/Resources"
 echo "== compile main app"
 /usr/bin/swiftc -O -target arm64-apple-macos12.0 -framework AppKit -framework Foundation -framework FinderSync \
   src/main.swift src/usage.swift src/updatecheck.swift src/rightclick.swift \
@@ -24,6 +24,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 echo "== compile FinderSync extension"
 /usr/bin/swiftc -O -target arm64-apple-macos12.0 -module-name QingTengFinderSync -framework Foundation -framework AppKit -framework FinderSync -parse-as-library -Xlinker -e -Xlinker _NSExtensionMain \
   src/findersync.swift -o "$EXT/Contents/MacOS/QingTengFinderSync"
+cp src/ext-icons/*.png "$EXT/Contents/Resources/"
 sed "s/__VERSION__/${VER}/g" FinderSyncInfo.plist > "$EXT/Contents/Info.plist"
 echo "== sign extension, then main app"
 /usr/bin/codesign --force --sign - --entitlements src/FinderSync.entitlements "$EXT" >/dev/null

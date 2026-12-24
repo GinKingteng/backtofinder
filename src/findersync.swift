@@ -16,10 +16,22 @@ final class FinderSync: FIFinderSync {
         (Locale.preferredLanguages.first ?? "zh-CN").hasPrefix("zh") ? zh : en
     }
 
-    private func makeItem(_ title: String, _ action: Selector, symbol: String? = nil) -> NSMenuItem {
+    /// 自绘彩色菜单图标（src/ext-icons/*.png，构建时拷进扩展资源）。
+    /// 原图 64×64，菜单里按 16pt 显示；彩色图标不是模板图，不随菜单反色。
+    private func customIcon(_ name: String) -> NSImage? {
+        guard let url = Bundle(for: FinderSync.self).url(forResource: name, withExtension: "png"),
+              let img = NSImage(contentsOf: url) else { return nil }
+        img.size = NSSize(width: 16, height: 16)
+        img.isTemplate = false
+        return img
+    }
+
+    private func makeItem(_ title: String, _ action: Selector, symbol: String? = nil, icon: String? = nil) -> NSMenuItem {
         let it = NSMenuItem(title: title, action: action, keyEquivalent: "")
         it.target = self
-        if #available(macOS 11.0, *), let s = symbol {
+        if let icon = icon, let img = customIcon(icon) {
+            it.image = img
+        } else if #available(macOS 11.0, *), let s = symbol {
             it.image = NSImage(systemSymbolName: s, accessibilityDescription: nil)
         }
         return it
@@ -62,52 +74,52 @@ final class FinderSync: FIFinderSync {
             guard !selected.isEmpty else { return nil }
             menu.addItem(.separator())
             addGroupHeader(to: menu)
-            menu.addItem(makeItem(t("剪切", "Cut"), #selector(cutAction), symbol: "scissors"))
+            menu.addItem(makeItem(t("剪切", "Cut"), #selector(cutAction), icon: "rc-cut"))
             if selected.count == 1, isDirectory(selected[0]) {
-                menu.addItem(makeItem(t("粘贴到「\(selected[0].lastPathComponent)」", "Paste into “\(selected[0].lastPathComponent)”"), #selector(pasteIntoSelectedFolderAction), symbol: "doc.on.clipboard"))
+                menu.addItem(makeItem(t("粘贴到「\(selected[0].lastPathComponent)」", "Paste into “\(selected[0].lastPathComponent)”"), #selector(pasteIntoSelectedFolderAction), icon: "rc-paste"))
             }
-            menu.addItem(makeItem(t("彻底删除…", "Delete Permanently…"), #selector(deleteAction), symbol: "trash"))
+            menu.addItem(makeItem(t("彻底删除…", "Delete Permanently…"), #selector(deleteAction), icon: "rc-delete"))
             menu.addItem(.separator())
-            menu.addItem(makeItem(t("拷贝路径", "Copy Path"), #selector(copyItemsPathAction), symbol: "doc.on.doc"))
+            menu.addItem(makeItem(t("拷贝路径", "Copy Path"), #selector(copyItemsPathAction), icon: "rc-copypath"))
             if let folder = targeted ?? (selected.count == 1 ? parentFolderIfFile(selected[0]) : nil) {
                 _ = folder
-                menu.addItem(makeItem(t("在终端中打开", "Open in Terminal"), #selector(terminalHereAction), symbol: "terminal"))
+                menu.addItem(makeItem(t("在终端中打开", "Open in Terminal"), #selector(terminalHereAction), icon: "rc-terminal"))
             }
             let moveMenu = NSMenu(title: t("移动到", "Move To"))
             addDestinationItems(to: moveMenu, action: #selector(moveToAction))
             let moveItem = NSMenuItem(title: t("移动到", "Move To"), action: nil, keyEquivalent: "")
-            if #available(macOS 11.0, *) { moveItem.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil) }
+            moveItem.image = customIcon("rc-move") ?? (NSImage(systemSymbolName: "folder", accessibilityDescription: nil))
             moveItem.submenu = moveMenu
             menu.addItem(moveItem)
             let copyMenu = NSMenu(title: t("拷贝到", "Copy To"))
             addDestinationItems(to: copyMenu, action: #selector(copyToAction))
             let copyItem = NSMenuItem(title: t("拷贝到", "Copy To"), action: nil, keyEquivalent: "")
-            if #available(macOS 11.0, *) { copyItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil) }
+            copyItem.image = customIcon("rc-copyto") ?? (NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil))
             copyItem.submenu = copyMenu
             menu.addItem(copyItem)
             menu.addItem(.separator())
-            menu.addItem(makeItem(t("显示/隐藏隐藏文件", "Show/Hide Hidden Files"), #selector(toggleHiddenAction), symbol: "eye"))
+            menu.addItem(makeItem(t("显示/隐藏隐藏文件", "Show/Hide Hidden Files"), #selector(toggleHiddenAction), icon: "rc-eye"))
             menu.addItem(.separator())
         case .contextualMenuForContainer:
             guard let folder = targeted else { return nil }
             menu.addItem(.separator())
             addGroupHeader(to: menu)
-            menu.addItem(makeItem(t("粘贴到此文件夹", "Paste Here"), #selector(pasteIntoContainerAction), symbol: "doc.on.clipboard"))
+            menu.addItem(makeItem(t("粘贴到此文件夹", "Paste Here"), #selector(pasteIntoContainerAction), icon: "rc-paste"))
             menu.addItem(.separator())
             let newMenu = NSMenu(title: t("新建文件", "New"))
             newMenu.addItem(makeItem(t("新建文本文件（TXT）", "New Text File (TXT)"), #selector(newTxtAction), symbol: "doc.text"))
             newMenu.addItem(makeItem(t("新建 Markdown（MD）", "New Markdown (MD)"), #selector(newMdAction), symbol: "doc.richtext"))
             newMenu.addItem(makeItem(t("新建文件夹", "New Folder"), #selector(newFolderAction), symbol: "folder.badge.plus"))
             let newItem = NSMenuItem(title: t("新建文件", "New"), action: nil, keyEquivalent: "")
-            if #available(macOS 11.0, *) { newItem.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil) }
+            newItem.image = customIcon("rc-newfile") ?? (NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil))
             newItem.submenu = newMenu
             menu.addItem(newItem)
             menu.addItem(.separator())
-            menu.addItem(makeItem(t("拷贝文件夹路径", "Copy Folder Path"), #selector(copyContainerPathAction), symbol: "doc.on.doc"))
+            menu.addItem(makeItem(t("拷贝文件夹路径", "Copy Folder Path"), #selector(copyContainerPathAction), icon: "rc-copypath"))
             _ = folder
-            menu.addItem(makeItem(t("在终端中打开", "Open in Terminal"), #selector(terminalHereAction), symbol: "terminal"))
+            menu.addItem(makeItem(t("在终端中打开", "Open in Terminal"), #selector(terminalHereAction), icon: "rc-terminal"))
             menu.addItem(.separator())
-            menu.addItem(makeItem(t("显示/隐藏隐藏文件", "Show/Hide Hidden Files"), #selector(toggleHiddenAction), symbol: "eye"))
+            menu.addItem(makeItem(t("显示/隐藏隐藏文件", "Show/Hide Hidden Files"), #selector(toggleHiddenAction), icon: "rc-eye"))
             menu.addItem(.separator())
         default:
             return nil
