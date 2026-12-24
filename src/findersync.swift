@@ -25,6 +25,23 @@ final class FinderSync: FIFinderSync {
         return it
     }
 
+    /// 在右键菜单里给青藤右键自己的功能加一个可见的分组标题（小标题样式），
+    /// 让用户一眼看出下面这一段都是青藤右键提供的，而不是系统或其他扩展的项。
+    private func addGroupHeader(to menu: NSMenu) {
+        let title = t("青藤右键", "Qingteng Right Click")
+        if #available(macOS 14.0, *) {
+            menu.addItem(NSMenuItem.sectionHeader(title: title))
+        } else {
+            let h = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            h.attributedTitle = NSAttributedString(string: title, attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ])
+            h.isEnabled = false
+            menu.addItem(h)
+        }
+    }
+
     private func realHome() -> String {
         if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
             return String(cString: dir)
@@ -43,6 +60,8 @@ final class FinderSync: FIFinderSync {
         switch menuKind {
         case .contextualMenuForItems:
             guard !selected.isEmpty else { return nil }
+            menu.addItem(.separator())
+            addGroupHeader(to: menu)
             menu.addItem(makeItem(t("剪切", "Cut"), #selector(cutAction), symbol: "scissors"))
             if selected.count == 1, isDirectory(selected[0]) {
                 menu.addItem(makeItem(t("粘贴到「\(selected[0].lastPathComponent)」", "Paste into “\(selected[0].lastPathComponent)”"), #selector(pasteIntoSelectedFolderAction), symbol: "doc.on.clipboard"))
@@ -68,8 +87,11 @@ final class FinderSync: FIFinderSync {
             menu.addItem(copyItem)
             menu.addItem(.separator())
             menu.addItem(makeItem(t("显示/隐藏隐藏文件", "Show/Hide Hidden Files"), #selector(toggleHiddenAction), symbol: "eye"))
+            menu.addItem(.separator())
         case .contextualMenuForContainer:
             guard let folder = targeted else { return nil }
+            menu.addItem(.separator())
+            addGroupHeader(to: menu)
             menu.addItem(makeItem(t("粘贴到此文件夹", "Paste Here"), #selector(pasteIntoContainerAction), symbol: "doc.on.clipboard"))
             menu.addItem(.separator())
             let newMenu = NSMenu(title: t("新建文件", "New"))
@@ -86,6 +108,7 @@ final class FinderSync: FIFinderSync {
             menu.addItem(makeItem(t("在终端中打开", "Open in Terminal"), #selector(terminalHereAction), symbol: "terminal"))
             menu.addItem(.separator())
             menu.addItem(makeItem(t("显示/隐藏隐藏文件", "Show/Hide Hidden Files"), #selector(toggleHiddenAction), symbol: "eye"))
+            menu.addItem(.separator())
         default:
             return nil
         }
