@@ -1,4 +1,5 @@
 import AppKit
+import FinderSync
 import Foundation
 
 // 回到访达 Back to Finder
@@ -88,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var updateChecking = false
     weak var usageMenuItem: NSMenuItem?
     weak var usageAboutItem: NSMenuItem?
+    var suppressReturnUntil = Date.distantPast
+    var settingsExtensionStatusLabel: NSTextField?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
@@ -105,10 +108,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         startUsage()
         setupMenu()
+        setupRightClick()
         if args.contains("--open-settings") {
             showSettingsWindow()
         } else {
-            scheduleReturn()
+            // 若是被右键菜单动作（qingtengrightclick://）唤起，稍后 application(_:open:) 会抑制默认的“回到访达”
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                guard let self = self else { return }
+                if Date() < self.suppressReturnUntil { return }
+                self.scheduleReturn()
+            }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.trackFinderFolder()
@@ -120,6 +129,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let tracker = UsageTracker(dataDir: dataDirectory(), version: appVersionString())
         usage = tracker
         tracker.start()
+    }
+
+    func setupRightClick() {
+        let rc = RightClickService.shared
+        rc.beforeInteractiveUI = { [weak self] in
+            guard let self = self else { return }
+            self.suppressReturnUntil = Date().addingTimeInterval(6)
+            if self.settingsWindow?.isVisible != true { NSApp.activate(ignoringOtherApps: true) }
+        }
+        rc.afterInteractiveUI = { [weak self] in
+            guard let self = self else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.9) { [weak self] in
+                guard let self = self else { return }
+                if self.settingsWindow?.isVisible == true { return }
+                if NSApp.isActive { NSApp.hide(nil) }
+            }
+        }
+    }
+
+    // MARK: - 右键菜单（访达扩展 → qingtengrightclick://）
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let rcURLs = urls.filter { ($0.scheme ?? "").lowercased() == "qingtengrightclick" }
+        guard !rcURLs.isEmpty else { return }
+        suppressReturnUntil = Date().addingTimeInterval(2.5)
+        let allowedActions: Set<String> = ["cut", "paste", "delete", "newfile", "terminal", "move", "copy", "togglehidden"]
+        for u in rcURLs {
+            if let op = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "op" })?.value,
+               allowedActions.contains(op) {
+                usage?.recordAction(op) // 只上报动作名（白名单），不上报任何文件或路径
+            }
+            RightClickService.shared.handle(u)
+        }
     }
 
     /// 一次“回到访达”动作完成：记录白名单动作，并开启一段短暂活跃区间；
@@ -150,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         if settingsWindow?.isVisible == true { return }
+        if Date() < suppressReturnUntil { return }
         scheduleReturn()
     }
 
@@ -177,7 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         itemUsage.state = usageOn ? .on : .off
         menu.addItem(itemUsage)
         menu.addItem(.separator())
-        let itemQuit = NSMenuItem(title: localize("退出回到访达", "Quit Back to Finder"),
+        let itemQuit = NSMenuItem(title: localize("退出青藤右键", "Quit Qingteng Right Click"),
                                   action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         itemQuit.target = NSApp
         menu.addItem(itemQuit)
@@ -211,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.usageAboutItem = usageAboutItem
         appMenu.addItem(usageAboutItem)
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: localize("退出回到访达", "Quit Back to Finder"),
+        appMenu.addItem(withTitle: localize("退出青藤右键", "Quit Qingteng Right Click"),
                         action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         NSApp.mainMenu = main
@@ -320,9 +363,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let on = usage?.isEnabled() ?? UsageSettings.isEnabled(.standard)
         settingsUsageCheckbox?.state = on ? .on : .off
         settingsVersionLabel?.stringValue = appVersionString()
+        updateExtensionStatus()
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.center()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func updateExtensionStatus() {
+        let on = FIFinderSyncController.isExtensionEnabled
+        settingsExtensionStatusLabel?.stringValue = on
+            ? localize("访达扩展：已启用", "Finder extension: enabled")
+            : localize("访达扩展：未启用", "Finder extension: not enabled")
+        settingsExtensionStatusLabel?.textColor = on ? .systemGreen : .secondaryLabelColor
+    }
+
+    @objc func openFinderExtensionSettings() {
+        FIFinderSyncController.showExtensionManagementInterface()
     }
 
     private func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular,
@@ -341,9 +397,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func buildSettingsWindow() {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 430),
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 580),
                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        win.title = localize("回到访达设置", "Back to Finder Settings")
+        win.title = localize("青藤右键设置", "Qingteng Right Click Settings")
         win.isReleasedWhenClosed = false
         win.center()
         let root = NSView()
@@ -360,8 +416,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 22),
         ])
 
-        stack.addArrangedSubview(label(localize("回到访达", "Back to Finder"), size: 20, weight: .semibold))
-        stack.addArrangedSubview(label(localize("点击 Dock 图标，回到上次打开的访达文件夹；没有记录时打开一个新的访达窗口。", "Click the Dock icon to reopen your last Finder folder; if there is no record, a new Finder window opens."), size: 12, color: .secondaryLabelColor))
+        stack.addArrangedSubview(label(localize("青藤右键", "Qingteng Right Click"), size: 20, weight: .semibold))
+        stack.addArrangedSubview(label(localize("访达右键菜单：剪切、粘贴、彻底删除、新建文件、拷贝路径、在终端中打开；点击 Dock 图标回到上次打开的访达文件夹。", "Finder context menu: cut, paste, delete permanently, new file, copy path and open in Terminal; click the Dock icon to reopen your last Finder folder."), size: 12, color: .secondaryLabelColor))
         let div1 = NSBox(); div1.boxType = .separator; stack.addArrangedSubview(div1)
         div1.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
@@ -370,19 +426,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         usageBox.state = (usage?.isEnabled() ?? UsageSettings.isEnabled(.standard)) ? .on : .off
         settingsUsageCheckbox = usageBox
         stack.addArrangedSubview(usageBox)
-        let privacy = label(localize("开启时会匿名上报启动、回到访达动作、活跃区间与退出事件；不会上报文件、文件夹名称、路径、剪贴板或屏幕内容。关闭后立即停止上报并清空本地待发送队列。", "When on, anonymous events (launch, return action, active interval, exit) are reported. File or folder names, paths, clipboard and screen contents are never uploaded. Turning it off stops reporting and clears the local queue immediately."), size: 11, color: .secondaryLabelColor)
+        let privacy = label(localize("开启时会匿名上报启动、回到访达与右键菜单动作、活跃区间与退出事件；不会上报文件、文件夹名称、路径、剪贴板或屏幕内容。关闭后立即停止上报并清空本地待发送队列。", "When on, anonymous events (launch, return and context-menu actions, active intervals, exit) are reported. File or folder names, paths, clipboard and screen contents are never uploaded. Turning it off stops reporting and clears the local queue immediately."), size: 11, color: .secondaryLabelColor)
         privacy.preferredMaxLayoutWidth = 460
         stack.addArrangedSubview(privacy)
         let permRow = NSStackView()
         permRow.orientation = .horizontal
         permRow.spacing = 10
-        let permText = label(localize("需要允许「回到访达」控制「访达」才能自动记住文件夹。", "Allow Back to Finder to control Finder to remember your folder automatically."), size: 11, color: .secondaryLabelColor)
+        let permText = label(localize("需要允许「青藤右键」控制「访达」才能自动记住文件夹。", "Allow Qingteng Right Click to control Finder to remember your folder automatically."), size: 11, color: .secondaryLabelColor)
         permRow.addArrangedSubview(permText)
         permRow.addArrangedSubview(button(localize("打开系统设置", "Open System Settings"), action: #selector(openAutomationSettings)))
         stack.addArrangedSubview(permRow)
 
         let div2 = NSBox(); div2.boxType = .separator; stack.addArrangedSubview(div2)
         div2.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        stack.addArrangedSubview(label(localize("访达右键菜单", "Finder Context Menu"), size: 12, weight: .semibold, color: .secondaryLabelColor))
+        let extRow = NSStackView(); extRow.orientation = .horizontal; extRow.spacing = 10
+        let extStatus = label("", size: 11, color: .secondaryLabelColor)
+        settingsExtensionStatusLabel = extStatus
+        extRow.addArrangedSubview(extStatus)
+        extRow.addArrangedSubview(button(localize("打开扩展设置…", "Open Extension Settings…"), action: #selector(openFinderExtensionSettings)))
+        stack.addArrangedSubview(extRow)
+        let extHint = label(localize("在访达里点右键（选中文件，或在空白处点右键）会出现「剪切 / 粘贴 / 彻底删除 / 新建文件 / 拷贝路径 / 在终端中打开」等菜单。若菜单没有出现，请在「系统设置 → 通用 → 登录项与扩展 → 访达扩展」里勾选「青藤右键」。", "Right-click in Finder to use Cut, Paste, Delete Permanently, New File, Copy Path and Open in Terminal. If the menu items don't appear, enable Qingteng Right Click under System Settings → General → Login Items & Extensions → Finder Extensions."), size: 11, color: .secondaryLabelColor)
+        extHint.preferredMaxLayoutWidth = 460
+        stack.addArrangedSubview(extHint)
+
+        let div3 = NSBox(); div3.boxType = .separator; stack.addArrangedSubview(div3)
+        div3.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         stack.addArrangedSubview(label(localize("关于", "About"), size: 12, weight: .semibold, color: .secondaryLabelColor))
         let verRow = NSStackView(); verRow.orientation = .horizontal; verRow.spacing = 8
@@ -412,8 +482,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let alert = NSAlert()
         alert.messageText = localize("匿名使用统计", "Anonymous Usage Statistics")
         alert.informativeText = localize(
-            "「回到访达」为改进产品，默认启用匿名使用统计。\n\n开启时会上报：随机生成的安装 ID、应用版本、系统平台与架构、系统版本、语言地区、时区偏移；以及启动、回到访达动作、活跃区间结束、退出的匿名事件与耗时。\n\n不会上报：文件、文件夹名称、路径、访达窗口内容或任何其他个人信息，也不会上传剪贴板、输入或屏幕内容。\n\n可在菜单「回到访达 → 匿名使用统计」随时关闭；关闭后立即停止上报并清空本地待发送队列。数据仅用于功能使用情况统计。",
-            "Back to Finder collects anonymous usage statistics by default to improve the product.\n\nWhen enabled it reports: a randomly generated install ID, app version, platform and architecture, OS version, locale and time-zone offset; and anonymous events (launch, return-to-Finder action, end of an active interval, exit) with durations.\n\nIt never reports file or folder names, paths, Finder window contents or any other personal information, nor clipboard, input or screen contents.\n\nYou can turn it off at any time in the menu Back to Finder → Anonymous Usage Statistics; turning it off immediately stops reporting and clears the local pending queue. Data is used only for usage statistics."
+            "「青藤右键」为改进产品，默认启用匿名使用统计。\n\n开启时会上报：随机生成的安装 ID、应用版本、系统平台与架构、系统版本、语言地区、时区偏移；以及启动、回到访达与右键菜单动作、活跃区间结束、退出的匿名事件与耗时。\n\n不会上报：文件、文件夹名称、路径、访达窗口内容或任何其他个人信息，也不会上传剪贴板、输入或屏幕内容。\n\n可在菜单「青藤右键 → 匿名使用统计」随时关闭；关闭后立即停止上报并清空本地待发送队列。数据仅用于功能使用情况统计。",
+            "Qingteng Right Click collects anonymous usage statistics by default to improve the product.\n\nWhen enabled it reports: a randomly generated install ID, app version, platform and architecture, OS version, locale and time-zone offset; and anonymous events (launch, return-to-Finder and context-menu actions, end of an active interval, exit) with durations.\n\nIt never reports file or folder names, paths, Finder window contents or any other personal information, nor clipboard, input or screen contents.\n\nYou can turn it off at any time in the menu Qingteng Right Click → Anonymous Usage Statistics; turning it off immediately stops reporting and clears the local pending queue. Data is used only for usage statistics."
         )
         alert.addButton(withTitle: localize("好", "OK"))
         NSApp.activate(ignoringOtherApps: true)
@@ -432,6 +502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func scheduleReturn() {
+        if Date() < suppressReturnUntil { return }
         let now = Date()
         if now.timeIntervalSince(lastHandledAt) < 0.9 || working { return }
         lastHandledAt = now
@@ -452,6 +523,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func performReturn() {
+        if Date() < suppressReturnUntil { return }
         if working { return }
         working = true
         let saved = store.load()
@@ -545,10 +617,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if Date().timeIntervalSince(lastPermissionAlertAt) < 30 { return }
         lastPermissionAlertAt = Date()
         let alert = NSAlert()
-        alert.messageText = localize("需要允许「回到访达」访问访达", "Allow Back to Finder to control Finder")
+        alert.messageText = localize("需要允许「青藤右键」访问访达", "Allow Qingteng Right Click to control Finder")
         alert.informativeText = localize(
-            "请在「系统设置 → 隐私与安全性 → 自动化」里允许「回到访达」控制「访达」，之后就能记住上次打开的文件夹。当前先为你打开一个新的访达窗口。",
-            "Turn on Back to Finder under System Settings → Privacy & Security → Automation so it can remember your last Finder folder. For now a new Finder window will open."
+            "请在「系统设置 → 隐私与安全性 → 自动化」里允许「青藤右键」控制「访达」，之后就能记住上次打开的文件夹。当前先为你打开一个新的访达窗口。",
+            "Turn on Qingteng Right Click under System Settings → Privacy & Security → Automation so it can remember your last Finder folder. For now a new Finder window will open."
         )
         alert.addButton(withTitle: localize("好", "OK"))
         NSApp.activate(ignoringOtherApps: true)

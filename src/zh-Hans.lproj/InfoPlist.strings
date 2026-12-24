@@ -1,2 +1,2 @@
-"CFBundleDisplayName" = "回到访达";
-"NSAppleEventsUsageDescription" = "用于记住上次打开的访达文件夹，只在本机保存文件夹路径。";
+"CFBundleDisplayName" = "青藤右键";
+"NSAppleEventsUsageDescription" = "用于记住上次打开的访达文件夹、同步右键菜单的隐藏文件开关，以及执行右键菜单里的文件操作。";

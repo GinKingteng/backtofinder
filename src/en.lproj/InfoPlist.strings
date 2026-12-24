@@ -1,2 +1,2 @@
-"CFBundleDisplayName" = "Back to Finder";
-"NSAppleEventsUsageDescription" = "Used to remember your last opened Finder folder. The path is stored only on this Mac.";
+"CFBundleDisplayName" = "Qingteng Right Click";
+"NSAppleEventsUsageDescription" = "Used to remember your last opened Finder folder, sync the Show Hidden Files toggle in the context menu, and perform file actions chosen from the context menu.";

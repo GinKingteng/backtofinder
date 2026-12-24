@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>回到访达</string>
-  <key>CFBundleDisplayName</key><string>回到访达</string>
+  <key>CFBundleName</key><string>青藤右键</string>
+  <key>CFBundleDisplayName</key><string>青藤右键</string>
   <key>CFBundleIdentifier</key><string>com.qingtengfang.backtofinder</string>
-  <key>CFBundleExecutable</key><string>BackToFinder</string>
+  <key>CFBundleExecutable</key><string>QingTengRightClick</string>
   <key>CFBundleIconFile</key><string>icon.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>__VERSION__</string>
@@ -13,7 +13,17 @@
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSAppleEventsUsageDescription</key><string>用于记住上次打开的访达文件夹，只在本机保存文件夹路径。</string>
+  <key>NSAppleEventsUsageDescription</key><string>用于记住上次打开的访达文件夹、同步右键菜单的隐藏文件开关，以及执行右键菜单里的文件操作。</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>com.qingtengfang.backtofinder.rightclick</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>qingtengrightclick</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>
