@@ -78,3 +78,11 @@ To enable the context menu: open the app once (allow the Automation prompt for F
 ### Anonymous usage statistics
 
 Qingteng Right Click collects anonymous usage statistics by default (protocol v2, `schema=2`, `channel=backtofinder`) to understand feature usage only. A random `install_id` (32 hex chars) is generated and stored locally on first use. Reported fields: app version (from Info.plist), platform `macos`, architecture (`arm64`/`x64`), OS version, locale, time-zone offset; events `launch`, `active_start` / `active_end` (a short active interval opened by one action; `heartbeat` every 30 s if it lasts longer), `exit` (with uptime) and the whitelisted action **names** (`return`, `cut`, `paste`, `delete`, `newfile`, `terminal`, `move`, `copy`, `togglehidden`). **No** file or folder names, paths, Finder window contents, clipboard, input or screen content are ever uploaded. Events are persisted to a local queue before sending and removed on per-event server receipts; failures back off, each request times out after 1.5 s, and quitting waits at most 1.5 s to flush. Open Settings from the Dock icon context menu (Settings…) or the app menu (⌘,); turn statistics off there or in **Qingteng Right Click → Anonymous Usage Statistics**: turning it off immediately stops collection and requests and removes the local queue and `install_id`; turning it on again creates a new `install_id`. The Settings window's About section has **Check for Updates** (queries the official release manifest only when clicked) and an official Vineyard site link. `BTF_DATA_DIR` isolates the data directory and `BTF_USAGE_ENDPOINT` overrides the reporting URL for local verification.
+
+## License
+
+The source code in this repository is licensed under the **PolyForm Noncommercial License 1.0.0** (full text in [LICENSE](LICENSE)): free for personal, research and other noncommercial use; **commercial use requires a separate license from the author**. The author reserves the right to grant commercial licenses (paid license, enterprise edition, etc.). Commercial licensing: <verify@jianqingteng.com>.
+
+Third-party components and assets remain under their respective licenses.
+
+Note: releases published previously were distributed under the MIT License; the rights already granted for those releases are not affected.
