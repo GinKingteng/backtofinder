@@ -5,6 +5,8 @@
 - **访达右键菜单**：剪切/粘贴（移动文件）、彻底删除（不进废纸篓）、拷贝路径、在当前文件夹打开终端、移动到/拷贝到常用目录、显示/隐藏隐藏文件、新建 TXT / Markdown / 文件夹。
 - **回到访达**：点击 Dock 里的「青藤右键」图标，回到上次打开的访达文件夹。
 
+[官网下载与更新日志](https://www.jianqingteng.com/qingtengfang/app/backtofinder?c=gh) · [右键菜单功能说明](https://www.jianqingteng.com/qingtengfang/guides/qingteng-right-click-menu?c=gh)
+
 ## 功能
 
 ### 访达右键菜单
