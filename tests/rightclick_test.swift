@@ -189,6 +189,71 @@ struct RightClickTests {
         svc.handle(makeURL("unknown", paths: ["/"]))
         check(huds.isEmpty, "unknown op ignored")
 
+        // 15. 压缩包文件名识别
+        check(RightClickService.archiveBaseName(for: "报告.tar.gz") == "报告" && RightClickService.archiveKind(for: "报告.tar.gz") == "tar", "tar.gz archive naming")
+        check(RightClickService.archiveBaseName(for: "素材.ZIP") == "素材" && RightClickService.archiveKind(for: "素材.ZIP") == "zip", "uppercase zip archive naming")
+        check(RightClickService.archiveBaseName(for: "a.tgz") == "a" && RightClickService.archiveKind(for: "a.tgz") == "tar", "tgz archive naming")
+        check(RightClickService.archiveBaseName(for: "普通.txt") == nil, "non-archive rejected")
+
+        // 16. 移动到 / 拷贝到：选择其他文件夹
+        let picksrc = base.appendingPathComponent("picksrc")
+        let pickdst = base.appendingPathComponent("pickdst")
+        mkdir(picksrc); mkdir(pickdst)
+        let p1 = picksrc.appendingPathComponent("pick-me.txt"); write(p1, "pick")
+        svc.chooseFolder = { mode in mode == .move ? pickdst.path : nil }
+        svc.handle(makeURL("movepick", paths: [p1.path]))
+        check(exists(pickdst.appendingPathComponent("pick-me.txt")) && !exists(p1), "movepick moves to chosen folder")
+        let p2 = picksrc.appendingPathComponent("copy-me.txt"); write(p2, "copy")
+        svc.chooseFolder = { mode in mode == .copy ? pickdst.path : nil }
+        svc.handle(makeURL("copypick", paths: [p2.path]))
+        check(exists(p2) && read(pickdst.appendingPathComponent("copy-me.txt")) == "copy", "copypick copies to chosen folder")
+        let p3 = picksrc.appendingPathComponent("stay.txt"); write(p3, "stay")
+        huds.removeAll()
+        svc.chooseFolder = { _ in nil }
+        svc.handle(makeURL("copypick", paths: [p3.path]))
+        check(exists(p3) && !exists(pickdst.appendingPathComponent("stay.txt")) && (huds.last?.contains("已取消") ?? false), "cancel folder picker leaves files")
+        svc.chooseFolder = nil
+
+        // 17. 解压到单独文件夹（zip / tar.gz / 重名自动加序号 / 损坏包报错）
+        let zdir = base.appendingPathComponent("ziptest"); mkdir(zdir)
+        let zsrc = zdir.appendingPathComponent("hello.txt"); write(zsrc, "zip-content")
+        let zip = zdir.appendingPathComponent("pack.zip")
+        let zr = svc.runCommand("/usr/bin/ditto", ["-c", "-k", zsrc.path, zip.path])
+        check(zr.status == 0, "test zip fixture created")
+        huds.removeAll()
+        svc.extractArchives(sources: [zip.path])
+        check(read(zdir.appendingPathComponent("pack/hello.txt")) == "zip-content", "zip extracted into separate folder")
+        check(exists(zip), "zip original kept after extraction")
+        check(huds.last?.contains("已解压 1 个") ?? false, "extract hud reports count")
+        svc.extractArchives(sources: [zip.path])
+        check(read(zdir.appendingPathComponent("pack 2/hello.txt")) == "zip-content", "duplicate extract creates numbered folder")
+        let tdir = base.appendingPathComponent("tartest"); mkdir(tdir)
+        write(tdir.appendingPathComponent("note.txt"), "tar-content")
+        let tgz = tdir.appendingPathComponent("arc.tar.gz")
+        let tr = svc.runCommand("/usr/bin/tar", ["-czf", tgz.path, "-C", tdir.path, "note.txt"])
+        check(tr.status == 0, "test tar.gz fixture created")
+        huds.removeAll()
+        svc.extractArchives(sources: [tgz.path])
+        check(read(tdir.appendingPathComponent("arc/note.txt")) == "tar-content", "tar.gz extracted into separate folder")
+        let broken = tdir.appendingPathComponent("broken.zip"); write(broken, "not a zip")
+        reports.removeAll()
+        svc.extractArchives(sources: [broken.path])
+        check((reports.last?.contains("没有解压成功") ?? false) && !exists(tdir.appendingPathComponent("broken")), "broken archive reported and partial folder cleaned")
+        huds.removeAll()
+        svc.extractArchives(sources: [tdir.appendingPathComponent("note.txt").path])
+        check(huds.last?.contains("没有选中可解压") ?? false, "non-archive shows hud")
+
+        // 18. 隔空投送：只把存在的选中项交给系统服务
+        var shared: [URL] = []
+        svc.shareViaAirDrop = { shared = $0 }
+        let air = base.appendingPathComponent("air.txt"); write(air, "air")
+        svc.handle(makeURL("airdrop", paths: [air.path, base.appendingPathComponent("missing.txt").path]))
+        check(shared.count == 1 && shared.first?.lastPathComponent == "air.txt", "airdrop passes existing files to service")
+        svc.shareViaAirDrop = nil
+        huds.removeAll()
+        svc.airdrop(sources: [base.appendingPathComponent("missing.txt").path])
+        check(huds.last?.contains("没有选中可隔空投送") ?? false, "airdrop with missing shows hud")
+
         print(failed == 0 ? "RIGHTCLICK TESTS OK" : "RIGHTCLICK TESTS FAILED: \(failed)")
         exit(failed == 0 ? 0 : 1)
     }

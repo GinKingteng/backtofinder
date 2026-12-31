@@ -34,6 +34,8 @@ final class RightClickService {
     var beforeInteractiveUI: (() -> Void)?
     var afterInteractiveUI: (() -> Void)?
     var revealFiles: (([URL]) -> Void)?
+    var chooseFolder: ((_ mode: RightClickTransferMode) -> String?)?
+    var shareViaAirDrop: (([URL]) -> Void)?
     private var pendingAfterUI = false
 
     init(dataDir: URL, cutFileURL: URL? = nil) {
@@ -95,6 +97,16 @@ final class RightClickService {
             transfer(sources: req.paths, targetDir: req.dir, mode: .copy, fromCut: false)
         case "togglehidden":
             toggleHiddenFiles()
+        case "toggleext":
+            toggleExtensions()
+        case "movepick":
+            chooseDestination(sources: req.paths, mode: .move)
+        case "copypick":
+            chooseDestination(sources: req.paths, mode: .copy)
+        case "extract":
+            extractArchives(sources: req.paths)
+        case "airdrop":
+            airdrop(sources: req.paths)
         default:
             break
         }
@@ -339,6 +351,129 @@ final class RightClickService {
         }
     }
 
+    // MARK: - 选择目标文件夹 / 解压到单独文件夹 / 隔空投送
+
+    func chooseDestination(sources: [String], mode: RightClickTransferMode) {
+        guard !dedupe(sources).isEmpty else {
+            showHUD(zh("没有选中任何项目", "Nothing selected"))
+            return
+        }
+        beginInteractiveUI()
+        let dir: String?
+        if let hook = chooseFolder {
+            dir = hook(mode)
+        } else {
+            dir = askDestinationFolder(mode: mode)
+        }
+        guard let target = dir, !target.isEmpty else {
+            showHUD(zh("已取消", "Cancelled"))
+            return
+        }
+        transfer(sources: sources, targetDir: target, mode: mode, fromCut: false)
+    }
+
+    private func askDestinationFolder(mode: RightClickTransferMode) -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.title = mode == .move ? zh("移动到其他文件夹", "Move to Another Folder") : zh("拷贝到其他文件夹", "Copy to Another Folder")
+        panel.message = mode == .move
+            ? zh("选择要把所选项目移动到的文件夹。", "Choose the folder to move the selected items into.")
+            : zh("选择要把所选项目拷贝到的文件夹。", "Choose the folder to copy the selected items into.")
+        panel.prompt = mode == .move ? zh("移动到这里", "Move Here") : zh("拷贝到这里", "Copy Here")
+        return panel.runModal() == .OK ? panel.url?.path : nil
+    }
+
+    static func archiveSuffix(for fileName: String) -> String? {
+        let lower = fileName.lowercased()
+        let suffixes = [".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz", ".tar", ".zip"]
+        return suffixes.first { lower.hasSuffix($0) && lower.count > $0.count }
+    }
+
+    static func archiveBaseName(for fileName: String) -> String? {
+        guard let suffix = archiveSuffix(for: fileName) else { return nil }
+        let base = String(fileName.dropLast(suffix.count))
+        return base.isEmpty ? nil : base
+    }
+
+    static func archiveKind(for fileName: String) -> String? {
+        guard let suffix = archiveSuffix(for: fileName) else { return nil }
+        return suffix == ".zip" ? "zip" : "tar"
+    }
+
+    private func uniqueFolderDestination(base: String, in dir: URL) -> URL {
+        var candidate = dir.appendingPathComponent(base, isDirectory: true)
+        if !fm.fileExists(atPath: candidate.path) { return candidate }
+        var n = 2
+        while true {
+            candidate = dir.appendingPathComponent("\(base) \(n)", isDirectory: true)
+            if !fm.fileExists(atPath: candidate.path) { return candidate }
+            n += 1
+        }
+    }
+
+    func extractArchives(sources: [String]) {
+        let archives = existing(sources).filter {
+            RightClickService.archiveSuffix(for: URL(fileURLWithPath: $0).lastPathComponent) != nil
+        }
+        guard !archives.isEmpty else {
+            showHUD(zh("没有选中可解压的压缩包", "No archives selected"))
+            return
+        }
+        var extracted: [URL] = []
+        var failed: [(String, String)] = []
+        for raw in archives {
+            let archive = URL(fileURLWithPath: raw).standardizedFileURL
+            let parent = archive.deletingLastPathComponent()
+            let base = RightClickService.archiveBaseName(for: archive.lastPathComponent) ?? archive.deletingPathExtension().lastPathComponent
+            let dest = uniqueFolderDestination(base: base, in: parent)
+            let kind = RightClickService.archiveKind(for: archive.lastPathComponent) ?? "zip"
+            do {
+                try fm.createDirectory(at: dest, withIntermediateDirectories: false)
+                let r: (status: Int32, output: String)
+                if kind == "tar" {
+                    r = runCommand("/usr/bin/tar", ["-xf", archive.path, "-C", dest.path])
+                } else {
+                    r = runCommand("/usr/bin/ditto", ["-x", "-k", archive.path, dest.path])
+                }
+                if r.status != 0 {
+                    throw NSError(domain: "QTRC", code: 2, userInfo: [NSLocalizedDescriptionKey: r.output.trimmingCharacters(in: .whitespacesAndNewlines)])
+                }
+                extracted.append(dest)
+            } catch {
+                try? fm.removeItem(at: dest)
+                failed.append((archive.lastPathComponent, error.localizedDescription))
+            }
+        }
+        if !failed.isEmpty {
+            let doneLine = extracted.isEmpty ? "" : zh("已解压 \(extracted.count) 个。\n\n", "\(extracted.count) archive(s) extracted.\n\n")
+            let lines = failed.prefix(10).map { "· \($0.0)：\($0.1)" }.joined(separator: "\n")
+            showReport(zh("有压缩包没有解压成功", "Some archives could not be extracted"), doneLine + lines)
+        } else if !extracted.isEmpty {
+            showHUD(zh("已解压 \(extracted.count) 个到单独文件夹", "Extracted \(extracted.count) archive(s) into separate folders"))
+        }
+    }
+
+    func airdrop(sources: [String]) {
+        let urls = existing(sources).map { URL(fileURLWithPath: $0) }
+        guard !urls.isEmpty else {
+            showHUD(zh("没有选中可隔空投送的项目", "Nothing selected"))
+            return
+        }
+        if let hook = shareViaAirDrop {
+            hook(urls)
+            return
+        }
+        guard let service = NSSharingService(named: .sendViaAirDrop) else {
+            showReport(zh("无法使用隔空投送", "AirDrop is not available"), zh("系统没有提供隔空投送服务。", "The system did not provide the AirDrop service."))
+            return
+        }
+        beforeInteractiveUI?()
+        service.perform(withItems: urls)
+    }
+
     // MARK: - 彻底删除
 
     private func protectedReason(_ path: String) -> String? {
@@ -507,6 +642,20 @@ final class RightClickService {
         _ = runCommand("/usr/bin/killall", ["Finder"])
         showHUD(next ? zh("已显示隐藏文件（访达已刷新）", "Showing hidden files (Finder restarted)")
                     : zh("已隐藏隐藏文件（访达已刷新）", "Hidden files are hidden again (Finder restarted)"))
+    }
+
+    func toggleExtensions() {
+        let read = runCommand("/usr/bin/defaults", ["read", "-g", "AppleShowAllExtensions"])
+        let shown = read.status == 0 && ["1", "true", "yes"].contains(read.output.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        let next = !shown
+        let w = runCommand("/usr/bin/defaults", ["write", "-g", "AppleShowAllExtensions", "-bool", next ? "YES" : "NO"])
+        if w.status != 0 {
+            showReport(zh("无法切换扩展名显示", "Cannot toggle file extension display"), w.output)
+            return
+        }
+        _ = runCommand("/usr/bin/killall", ["Finder"])
+        showHUD(next ? zh("已显示所有文件扩展名（访达已刷新）", "Showing all file extensions (Finder restarted)")
+                    : zh("已隐藏文件扩展名（访达已刷新）", "Hiding file extensions (Finder restarted)"))
     }
 
     // MARK: - 界面反馈

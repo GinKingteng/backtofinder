@@ -91,6 +91,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var usageAboutItem: NSMenuItem?
     var suppressReturnUntil = Date.distantPast
     var settingsExtensionStatusLabel: NSTextField?
+    var pathWindow: NSWindow?
+    weak var pathField: NSTextField?
+    weak var pathErrorLabel: NSTextField?
+    weak var pathRecentRow: NSStackView?
+    weak var pathRecentPopup: NSPopUpButton?
+    let recentPaths = RecentPathStore()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
@@ -111,6 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupRightClick()
         if args.contains("--open-settings") {
             showSettingsWindow()
+        } else if args.contains("--show-path-window") {
+            DispatchQueue.main.async { [weak self] in
+                self?.showPathJumpWindow()
+            }
         } else {
             // 若是被右键菜单动作（qingtengrightclick://）唤起，稍后 application(_:open:) 会抑制默认的“回到访达”
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
@@ -142,7 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self = self else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.9) { [weak self] in
                 guard let self = self else { return }
-                if self.settingsWindow?.isVisible == true { return }
+                if self.settingsWindow?.isVisible == true || self.pathWindow?.isVisible == true { return }
                 if NSApp.isActive { NSApp.hide(nil) }
             }
         }
@@ -154,7 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let rcURLs = urls.filter { ($0.scheme ?? "").lowercased() == "qingtengrightclick" }
         guard !rcURLs.isEmpty else { return }
         suppressReturnUntil = Date().addingTimeInterval(2.5)
-        let allowedActions: Set<String> = ["cut", "paste", "delete", "newfile", "terminal", "move", "copy", "togglehidden"]
+        let allowedActions: Set<String> = ["cut", "paste", "delete", "newfile", "terminal", "move", "copy", "togglehidden", "toggleext", "extract", "airdrop", "movepick", "copypick"]
         for u in rcURLs {
             if let op = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "op" })?.value,
                allowedActions.contains(op) {
@@ -186,12 +196,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if pathWindow?.isVisible == true { return true }
         scheduleReturn()
         return true
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         if settingsWindow?.isVisible == true { return }
+        if pathWindow?.isVisible == true { return }
         if Date() < suppressReturnUntil { return }
         scheduleReturn()
     }
@@ -208,6 +220,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                  action: #selector(menuOpenNew), keyEquivalent: "")
         itemNew.target = self
         menu.addItem(itemNew)
+        let itemPath = NSMenuItem(title: localize("前往路径…", "Go to Path…"),
+                                  action: #selector(menuOpenPath), keyEquivalent: "")
+        itemPath.target = self
+        menu.addItem(itemPath)
         menu.addItem(.separator())
         let itemSettings = NSMenuItem(title: localize("设置…", "Settings…"),
                                       action: #selector(menuOpenSettings), keyEquivalent: "")
@@ -236,6 +252,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         action: #selector(menuOpenLast), keyEquivalent: "o").target = self
         appMenu.addItem(withTitle: localize("打开新访达窗口", "New Finder Window"),
                         action: #selector(menuOpenNew), keyEquivalent: "n").target = self
+        let pathItem = NSMenuItem(title: localize("前往路径…", "Go to Path…"),
+                                  action: #selector(menuOpenPath), keyEquivalent: "l")
+        pathItem.target = self
+        appMenu.addItem(pathItem)
         appMenu.addItem(.separator())
         let settingsItem = NSMenuItem(title: localize("设置…", "Settings…"),
                                       action: #selector(menuOpenSettings), keyEquivalent: ",")
@@ -501,7 +521,190 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openNewWindow()
     }
 
+    @objc func menuOpenPath() {
+        showPathJumpWindow()
+    }
+
+    // MARK: - 前往路径
+
+    private func pathAbbreviate(_ p: String) -> String {
+        let home = NSHomeDirectory()
+        if p == home { return "~" }
+        if p.hasPrefix(home + "/") { return "~" + String(p.dropFirst(home.count)) }
+        return p
+    }
+
+    private func showPathError(_ msg: String) {
+        pathErrorLabel?.stringValue = msg
+        pathErrorLabel?.isHidden = msg.isEmpty
+    }
+
+    func showPathJumpWindow() {
+        if pathWindow == nil { buildPathJumpWindow() }
+        guard let win = pathWindow else { return }
+        var files: [String] = []
+        if let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self],
+                                                        options: [.urlReadingFileURLsOnly: true]) as? [URL] {
+            files = urls.filter { $0.isFileURL }.map { $0.path }
+        }
+        if let candidate = clipboardPathCandidate(NSPasteboard.general.string(forType: .string), filePaths: files) {
+            pathField?.stringValue = candidate
+        }
+        reloadPathRecentPopup()
+        showPathError("")
+        NSApp.activate(ignoringOtherApps: true)
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        win.makeFirstResponder(pathField)
+        if let editor = pathField?.currentEditor() as? NSTextView {
+            editor.selectAll(nil)
+        }
+    }
+
+    private func buildPathJumpWindow() {
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 200),
+                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        win.title = localize("前往路径", "Go to Path")
+        win.isReleasedWhenClosed = false
+        win.center()
+        let root = NSView()
+        win.contentView = root
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
+            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
+        ])
+
+        let help = label(localize("输入或粘贴文件夹 / 文件路径（支持 ~ 与 file://，多个路径每行一个；文件会在访达中定位并选中）",
+                                  "Enter or paste a folder / file path (~ and file:// supported; one per line; files are revealed and selected in Finder)"),
+                         size: 12, color: .secondaryLabelColor)
+        stack.addArrangedSubview(help)
+
+        let field = NSTextField()
+        field.font = .systemFont(ofSize: 14)
+        field.placeholderString = localize("例如 ~/工作 或 /Users/you/Desktop/file.pdf", "e.g. ~/Work or /Users/you/Desktop/file.pdf")
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.widthAnchor.constraint(equalToConstant: 540).isActive = true
+        field.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        stack.addArrangedSubview(field)
+        self.pathField = field
+
+        let recentRow = NSStackView()
+        recentRow.orientation = .horizontal
+        recentRow.spacing = 8
+        recentRow.alignment = .centerY
+        let recentLabel = label(localize("最近前往：", "Recent:"), size: 12, color: .secondaryLabelColor)
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.controlSize = .small
+        popup.font = .systemFont(ofSize: 12)
+        popup.target = self
+        popup.action = #selector(pathRecentPicked(_:))
+        popup.translatesAutoresizingMaskIntoConstraints = false
+        popup.widthAnchor.constraint(equalToConstant: 470).isActive = true
+        recentRow.addArrangedSubview(recentLabel)
+        recentRow.addArrangedSubview(popup)
+        recentRow.isHidden = true
+        stack.addArrangedSubview(recentRow)
+        self.pathRecentRow = recentRow
+        self.pathRecentPopup = popup
+
+        let err = label("", size: 12, color: .systemRed)
+        err.maximumNumberOfLines = 2
+        err.isHidden = true
+        stack.addArrangedSubview(err)
+        self.pathErrorLabel = err
+
+        let buttons = NSStackView()
+        buttons.orientation = .horizontal
+        buttons.spacing = 10
+        buttons.alignment = .centerY
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 10).isActive = true
+        let cancel = NSButton(title: localize("取消", "Cancel"), target: self, action: #selector(pathJumpCancel))
+        cancel.bezelStyle = .rounded
+        cancel.keyEquivalent = "\u{1b}"
+        let go = NSButton(title: localize("前往", "Go"), target: self, action: #selector(pathJumpGo))
+        go.bezelStyle = .rounded
+        go.keyEquivalent = "\r"
+        buttons.addArrangedSubview(spacer)
+        buttons.addArrangedSubview(cancel)
+        buttons.addArrangedSubview(go)
+        buttons.translatesAutoresizingMaskIntoConstraints = false
+        buttons.widthAnchor.constraint(equalToConstant: 540).isActive = true
+        stack.addArrangedSubview(buttons)
+        win.initialFirstResponder = field
+        self.pathWindow = win
+    }
+
+    private func reloadPathRecentPopup() {
+        guard let popup = pathRecentPopup else { return }
+        let list = recentPaths.load()
+        popup.removeAllItems()
+        for p in list {
+            popup.addItem(withTitle: pathAbbreviate(p))
+            popup.lastItem?.representedObject = p
+        }
+        pathRecentRow?.isHidden = list.isEmpty
+    }
+
+    @objc func pathRecentPicked(_ sender: NSPopUpButton) {
+        if let p = sender.selectedItem?.representedObject as? String {
+            pathField?.stringValue = p
+            showPathError("")
+            pathField?.selectText(nil)
+        }
+    }
+
+    @objc func pathJumpCancel() {
+        pathWindow?.orderOut(nil)
+        if settingsWindow?.isVisible != true { NSApp.hide(nil) }
+    }
+
+    @objc func pathJumpGo() {
+        let raw = pathField?.stringValue ?? ""
+        let urls = parsePathJumpInput(raw)
+        if urls.isEmpty {
+            showPathError(localize("请输入以 / 或 ~ 开头的路径", "Enter a path starting with / or ~"))
+            return
+        }
+        let fm = FileManager.default
+        var dirs: [URL] = []
+        var files: [URL] = []
+        var missing: [String] = []
+        for u in urls {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: u.path, isDirectory: &isDir) {
+                if isDir.boolValue { dirs.append(u) } else { files.append(u) }
+            } else {
+                missing.append(u.path)
+            }
+        }
+        if !missing.isEmpty {
+            let shown = missing.prefix(2).map { pathAbbreviate($0) }.joined(separator: localize("、", ", "))
+            showPathError(localize("路径不存在：", "Path not found: ") + shown + (missing.count > 2 ? " …" : ""))
+            return
+        }
+        for u in urls { recentPaths.add(u.path) }
+        pathWindow?.orderOut(nil)
+        for d in dirs { NSWorkspace.shared.open(d) }
+        if !files.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(files) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self = self else { return }
+            if self.settingsWindow?.isVisible != true && self.pathWindow?.isVisible != true && NSApp.isActive {
+                NSApp.hide(nil)
+            }
+        }
+    }
+
     func scheduleReturn() {
+        if pathWindow?.isVisible == true { return }
         if Date() < suppressReturnUntil { return }
         let now = Date()
         if now.timeIntervalSince(lastHandledAt) < 0.9 || working { return }
@@ -652,6 +855,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ok = ok && store.save(dirA.path) && store.load() == dirA.path
             ok = ok && store.save("/missing-path-btf") && decideTarget(saved: store.load(), currentFinder: dirA.path, home: home, isDirectory: exists) == .open(dirA.path)
         }
+        // 前往路径：解析 ~ / 引号 / 转义空格 / file:// / 去重 / 忽略相对路径 / 剪贴板候选
+        let h = "/Users/btf-test"
+        let parsed = parsePathJumpInput("~/工作\n\"/tmp/a b\"\n/tmp/e\\ sc\nfile:///tmp/x\n/tmp/dup\n/tmp/dup\nrelative/path", home: h).map { $0.path }
+        let expect = [h + "/工作", "/tmp/a b", "/tmp/e sc", "/tmp/x", "/tmp/dup"]
+        let clip1 = clipboardPathCandidate("/tmp/a b")
+        let clip2 = clipboardPathCandidate("hello world")
+        let clip3 = clipboardPathCandidate("ignored", filePaths: ["/tmp/one", "/tmp/two"])
+        ok = ok && parsed == expect
+        ok = ok && clip1 == "/tmp/a b" && clip2 == nil && clip3 == "/tmp/one\n/tmp/two"
         if !ok {
             print("BTF SELF TEST FAILED")
             exit(1)

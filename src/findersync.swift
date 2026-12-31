@@ -80,25 +80,36 @@ final class FinderSync: FIFinderSync {
             }
             menu.addItem(makeItem(t("彻底删除…", "Delete Permanently…"), #selector(deleteAction), icon: "rc-delete"))
             menu.addItem(.separator())
+            menu.addItem(makeItem(t("拷贝文件名", "Copy File Name"), #selector(copyFileNamesAction), icon: "rc-copyname"))
+            menu.addItem(makeItem(t("拷贝文件名（不含后缀）", "Copy File Name (No Extension)"), #selector(copyFileNamesNoExtAction), icon: "rc-copyname"))
             menu.addItem(makeItem(t("拷贝路径", "Copy Path"), #selector(copyItemsPathAction), icon: "rc-copypath"))
             if let folder = targeted ?? (selected.count == 1 ? parentFolderIfFile(selected[0]) : nil) {
                 _ = folder
                 menu.addItem(makeItem(t("在终端中打开", "Open in Terminal"), #selector(terminalHereAction), icon: "rc-terminal"))
             }
+            if selected.contains(where: { isSupportedArchive($0) }) {
+                menu.addItem(makeItem(t("解压到单独文件夹", "Extract to Separate Folder"), #selector(extractAction), icon: "rc-extract"))
+            }
             let moveMenu = NSMenu(title: t("移动到", "Move To"))
             addDestinationItems(to: moveMenu, action: #selector(moveToAction))
+            moveMenu.addItem(.separator())
+            moveMenu.addItem(makeItem(t("选择其他文件夹…", "Choose Other Folder…"), #selector(moveChooseAction), symbol: "folder.badge.plus"))
             let moveItem = NSMenuItem(title: t("移动到", "Move To"), action: nil, keyEquivalent: "")
             moveItem.image = customIcon("rc-move") ?? (NSImage(systemSymbolName: "folder", accessibilityDescription: nil))
             moveItem.submenu = moveMenu
             menu.addItem(moveItem)
             let copyMenu = NSMenu(title: t("拷贝到", "Copy To"))
             addDestinationItems(to: copyMenu, action: #selector(copyToAction))
+            copyMenu.addItem(.separator())
+            copyMenu.addItem(makeItem(t("选择其他文件夹…", "Choose Other Folder…"), #selector(copyChooseAction), symbol: "folder.badge.plus"))
             let copyItem = NSMenuItem(title: t("拷贝到", "Copy To"), action: nil, keyEquivalent: "")
             copyItem.image = customIcon("rc-copyto") ?? (NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil))
             copyItem.submenu = copyMenu
             menu.addItem(copyItem)
+            menu.addItem(makeItem(t("隔空投送", "AirDrop"), #selector(airdropAction), icon: "rc-airdrop"))
             menu.addItem(.separator())
             menu.addItem(makeItem(t("显示/隐藏隐藏文件", "Show/Hide Hidden Files"), #selector(toggleHiddenAction), icon: "rc-eye"))
+            menu.addItem(makeItem(t("显示/隐藏扩展名", "Show/Hide File Extensions"), #selector(toggleExtensionsAction), icon: "rc-ext"))
             menu.addItem(.separator())
         case .contextualMenuForContainer:
             guard let folder = targeted else { return nil }
@@ -116,10 +127,12 @@ final class FinderSync: FIFinderSync {
             menu.addItem(newItem)
             menu.addItem(.separator())
             menu.addItem(makeItem(t("拷贝文件夹路径", "Copy Folder Path"), #selector(copyContainerPathAction), icon: "rc-copypath"))
+            menu.addItem(makeItem(t("拷贝文件夹名", "Copy Folder Name"), #selector(copyContainerNameAction), icon: "rc-copyname"))
             _ = folder
             menu.addItem(makeItem(t("在终端中打开", "Open in Terminal"), #selector(terminalHereAction), icon: "rc-terminal"))
             menu.addItem(.separator())
             menu.addItem(makeItem(t("显示/隐藏隐藏文件", "Show/Hide Hidden Files"), #selector(toggleHiddenAction), icon: "rc-eye"))
+            menu.addItem(makeItem(t("显示/隐藏扩展名", "Show/Hide File Extensions"), #selector(toggleExtensionsAction), icon: "rc-ext"))
             menu.addItem(.separator())
         default:
             return nil
@@ -134,6 +147,13 @@ final class FinderSync: FIFinderSync {
 
     private func parentFolderIfFile(_ url: URL) -> URL {
         isDirectory(url) ? url : url.deletingLastPathComponent()
+    }
+
+    private func isSupportedArchive(_ url: URL) -> Bool {
+        guard !isDirectory(url) else { return false }
+        let name = url.lastPathComponent.lowercased()
+        let suffixes = [".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz", ".tar", ".zip"]
+        return suffixes.contains { name.hasSuffix($0) && name.count > $0.count }
     }
 
     private func addDestinationItems(to menu: NSMenu, action: Selector) {
@@ -219,16 +239,59 @@ final class FinderSync: FIFinderSync {
     @objc private func copyItemsPathAction(_ sender: Any?) {
         let paths = selectedPaths()
         guard !paths.isEmpty else { return }
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setString(paths.joined(separator: "\n"), forType: .string)
+        writePasteboard(paths.joined(separator: "\n"))
     }
 
     @objc private func copyContainerPathAction(_ sender: Any?) {
         guard let dir = FIFinderSyncController.default().targetedURL()?.standardizedFileURL.path else { return }
+        writePasteboard(dir)
+    }
+
+    private func writePasteboard(_ text: String) {
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setString(dir, forType: .string)
+        pb.setString(text, forType: .string)
+    }
+
+    @objc private func copyFileNamesAction(_ sender: Any?) {
+        let names = selectedPaths().map { URL(fileURLWithPath: $0).lastPathComponent }
+        guard !names.isEmpty else { return }
+        writePasteboard(names.joined(separator: "\n"))
+    }
+
+    @objc private func copyFileNamesNoExtAction(_ sender: Any?) {
+        let names = selectedPaths().map { path -> String in
+            let url = URL(fileURLWithPath: path)
+            if isDirectory(url) { return url.lastPathComponent }
+            return url.deletingPathExtension().lastPathComponent
+        }
+        guard !names.isEmpty else { return }
+        writePasteboard(names.joined(separator: "\n"))
+    }
+
+    @objc private func copyContainerNameAction(_ sender: Any?) {
+        guard let dir = FIFinderSyncController.default().targetedURL()?.standardizedFileURL else { return }
+        writePasteboard(dir.lastPathComponent)
+    }
+
+    @objc private func toggleExtensionsAction(_ sender: Any?) {
+        send(op: "toggleext")
+    }
+
+    @objc private func extractAction(_ sender: Any?) {
+        send(op: "extract", paths: selectedPaths())
+    }
+
+    @objc private func airdropAction(_ sender: Any?) {
+        send(op: "airdrop", paths: selectedPaths())
+    }
+
+    @objc private func moveChooseAction(_ sender: Any?) {
+        send(op: "movepick", paths: selectedPaths())
+    }
+
+    @objc private func copyChooseAction(_ sender: Any?) {
+        send(op: "copypick", paths: selectedPaths())
     }
 
     @objc private func terminalHereAction(_ sender: Any?) {

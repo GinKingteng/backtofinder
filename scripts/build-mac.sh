@@ -14,7 +14,7 @@ mkdir -p dist "$APP/Contents/MacOS" "$APP/Contents/Resources/en.lproj" "$APP/Con
 mkdir -p "$EXT/Contents/MacOS" "$EXT/Contents/Resources"
 echo "== compile main app"
 /usr/bin/swiftc -O -target arm64-apple-macos12.0 -framework AppKit -framework Foundation -framework FinderSync \
-  src/main.swift src/usage.swift src/updatecheck.swift src/rightclick.swift \
+  src/main.swift src/usage.swift src/updatecheck.swift src/rightclick.swift src/pathjump.swift \
   -o "$APP/Contents/MacOS/QingTengRightClick"
 sed "s/__VERSION__/${VER}/g" Info.plist > "$APP/Contents/Info.plist"
 cp build/icon.icns "$APP/Contents/Resources/icon.icns"

@@ -309,7 +309,7 @@ final class UsageTracker {
     func recordAction(_ action: String) {
         queue.sync {
             guard enabled, !isShutdown else { return }
-            let allowedActions: Set<String> = ["return", "cut", "paste", "delete", "newfile", "terminal", "move", "copy", "togglehidden"]
+            let allowedActions: Set<String> = ["return", "cut", "paste", "delete", "newfile", "terminal", "move", "copy", "togglehidden", "toggleext", "extract", "airdrop", "movepick", "copypick"]
             guard allowedActions.contains(action) else { return }
             ensureLoadedLocked()
             enqueueLocked(UsageEvent(eid: newEid(), type: "action", t: nowSec(), version: version, session: session, action: action))
