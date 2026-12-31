@@ -166,8 +166,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         suppressReturnUntil = Date().addingTimeInterval(2.5)
         let allowedActions: Set<String> = ["cut", "paste", "delete", "newfile", "terminal", "move", "copy", "togglehidden", "toggleext", "extract", "airdrop", "movepick", "copypick"]
         for u in rcURLs {
-            if let op = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "op" })?.value,
-               allowedActions.contains(op) {
+            let op = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "op" })?.value
+            if op == "pathjump" {
+                // 访达右键「前往路径…」：只打开路径窗口，不走上报（统计动作白名单保持不变）。
+                DispatchQueue.main.async { [weak self] in self?.showPathJumpWindow() }
+                continue
+            }
+            if let op = op, allowedActions.contains(op) {
                 usage?.recordAction(op) // 只上报动作名（白名单），不上报任何文件或路径
             }
             RightClickService.shared.handle(u)

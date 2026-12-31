@@ -83,6 +83,7 @@ final class FinderSync: FIFinderSync {
             menu.addItem(makeItem(t("拷贝文件名", "Copy File Name"), #selector(copyFileNamesAction), icon: "rc-copyname"))
             menu.addItem(makeItem(t("拷贝文件名（不含后缀）", "Copy File Name (No Extension)"), #selector(copyFileNamesNoExtAction), icon: "rc-copyname"))
             menu.addItem(makeItem(t("拷贝路径", "Copy Path"), #selector(copyItemsPathAction), icon: "rc-copypath"))
+            menu.addItem(makeItem(t("前往路径…", "Go to Path…"), #selector(goToPathAction), symbol: "arrow.right.circle"))
             if let folder = targeted ?? (selected.count == 1 ? parentFolderIfFile(selected[0]) : nil) {
                 _ = folder
                 menu.addItem(makeItem(t("在终端中打开", "Open in Terminal"), #selector(terminalHereAction), icon: "rc-terminal"))
@@ -128,6 +129,7 @@ final class FinderSync: FIFinderSync {
             menu.addItem(.separator())
             menu.addItem(makeItem(t("拷贝文件夹路径", "Copy Folder Path"), #selector(copyContainerPathAction), icon: "rc-copypath"))
             menu.addItem(makeItem(t("拷贝文件夹名", "Copy Folder Name"), #selector(copyContainerNameAction), icon: "rc-copyname"))
+            menu.addItem(makeItem(t("前往路径…", "Go to Path…"), #selector(goToPathAction), symbol: "arrow.right.circle"))
             _ = folder
             menu.addItem(makeItem(t("在终端中打开", "Open in Terminal"), #selector(terminalHereAction), icon: "rc-terminal"))
             menu.addItem(.separator())
@@ -272,6 +274,10 @@ final class FinderSync: FIFinderSync {
     @objc private func copyContainerNameAction(_ sender: Any?) {
         guard let dir = FIFinderSyncController.default().targetedURL()?.standardizedFileURL else { return }
         writePasteboard(dir.lastPathComponent)
+    }
+
+    @objc private func goToPathAction(_ sender: Any?) {
+        send(op: "pathjump")
     }
 
     @objc private func toggleExtensionsAction(_ sender: Any?) {
